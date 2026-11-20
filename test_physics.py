@@ -66,3 +66,24 @@ class FlightChecks(unittest.TestCase):
             flight = simulate(name, 90, 40, 0, True)
             self.assertEqual(flight["samples"][-1][1], 0)
             self.assertAlmostEqual(flight["apex"][4], 0, places=8)
+
+    def test_climb_against_air(self):
+        # Независимое точное решение для вертикального подъёма с F = k v².
+        for name, ball in BALLS.items():
+            with self.subTest(ball=name):
+                area = math.pi * ball["diameter"]**2 / 4
+                beta = 1.225 * ball["cd"] * area / (2 * ball["mass"])
+                v0, h0 = 40, 2
+                expected_height = h0 + math.log1p(beta * v0**2 / G) / (2 * beta)
+                expected_time = math.atan(v0 * math.sqrt(beta/G)) / math.sqrt(beta*G)
+                apex = simulate(name, 90, v0, h0, True)["apex"]
+                self.assertAlmostEqual(apex[0], expected_time, delta=0.0001)
+                self.assertAlmostEqual(apex[2], expected_height, delta=0.001)
+
+    def test_oblique_drag_components(self):
+        # 3-4-5 даёт известный модуль скорости во всех четырёх квадрантах.
+        for vx in (-3, 3):
+            for vy in (-4, 4):
+                ax, ay = acceleration(vx, vy, 0.2)
+                self.assertAlmostEqual(ax, -vx)
+                self.assertAlmostEqual(ay, -9.81-vy)

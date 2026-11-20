@@ -221,6 +221,12 @@ byId("timeline").addEventListener("input", event => chooseTime(event.target.valu
 byId("plot").addEventListener("click", event => {
   const rect = byId("plot").getBoundingClientRect();
   const mx = event.clientX-rect.left, my = event.clientY-rect.top;
+  // Весь кружок приземления выбирает само касание. Координаты мыши
+  // округляются до пикселя и могут оказаться чуть раньше последнего узла.
+  if (Math.hypot(screenX(landing[1])-mx, groundY-my) <= 4) {
+    chooseTime(landing[0], true);
+    return;
+  }
   let closest = Infinity, chosen = currentTime;
   for (const [t,x,y] of flight.samples) {
     const distance = Math.hypot(screenX(x)-mx,screenY(y)-my);

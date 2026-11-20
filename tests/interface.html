@@ -1,0 +1,51 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Проверка интерфейса</title>
+<pre id="result">RUNNING</pre><iframe src="../index.html" width="900" height="800"></iframe>
+<script>
+const result = document.querySelector("#result");
+document.querySelector("iframe").onload = async function () {
+  const doc = this.contentDocument, get = id => doc.getElementById(id);
+  const checks = [];
+  function check(condition, label) {
+    if (!condition) throw Error(label);
+    checks.push(label);
+  }
+  function seek(value) {
+    get("seconds").value = value;
+    get("seek").requestSubmit();
+  }
+  const numeric = id => Number(get(id).textContent.replace(",","."));
+  try {
+    const ranges = [];
+    for (const ball of doc.querySelectorAll('[name="ball"]')) {
+      ball.click();
+      ranges.push(numeric("distance"));
+    }
+    check(ranges[1] < ranges[0] && ranges[0] < ranges[2], "Три разных дальности");
+    get("reset").click();
+    get("air").click();
+    seek("1,0");
+    const component = 20 / Math.sqrt(2);
+    for (const [id, expected] of Object.entries({
+      px:component, py:2+component-9.81/2, pvx:component, pvy:component-9.81,
+      pv:Math.hypot(component,component-9.81)
+    })) check(Math.abs(numeric(id)-expected)<0.0051, "Показание "+id);
+    seek("500");
+    check(get("time-error").textContent.length>0,"Время за пределами графика");
+    const rect = get("plot").getBoundingClientRect();
+    const end = get("curve").lastElementChild;
+    get("plot").dispatchEvent(new MouseEvent("click",{clientX:rect.left+Number(end.getAttribute("cx")),clientY:rect.top+Number(end.getAttribute("cy"))}));
+    check(!get("point-tip").hidden && numeric("py")===0 && numeric("px")===numeric("distance"),"Щелчок в точке приземления");
+    get("reset").click();
+    get("play").click();
+    await new Promise(done=>setTimeout(done,250));
+    get("play").click();
+    const paused=get("timeline").valueAsNumber;
+    await new Promise(done=>setTimeout(done,120));
+    check(paused>0 && paused===get("timeline").valueAsNumber,"Пауза");
+    get("play").click();
+    await new Promise(done=>setTimeout(done,3400));
+    check(get("play").textContent.includes("Ещё раз") && numeric("py")===0 && numeric("px")===numeric("distance"),"Продолжение и касание земли");
+    result.textContent="PASS "+checks.join(" · ");
+  } catch (error) { result.textContent="FAIL "+error.message; }
+};
+</script></html>
