@@ -179,7 +179,7 @@ function setPlayLabel(text, icon) {
 }
 
 function stop() {
-  if (frame !== null) cancelAnimationFrame(frame);
+  if (frame !== null) clearTimeout(frame);
   frame = null;
   setPlayLabel("Пуск","play");
 }
@@ -195,13 +195,13 @@ function chooseTime(seconds, explain = false) {
 
 // Время анимации берём из часов браузера, поэтому скорость полёта
 // не зависит от частоты обновления экрана.
-function animate(now) {
-  const elapsed = (now-playbackStart)/1000;
+function animate() {
+  const elapsed = (performance.now()-playbackStart)/1000;
   showTime(elapsed);
   if (elapsed >= landing[0]) {
     stop(); resume = false; setPlayLabel("Ещё раз","play");
   } else {
-    frame = requestAnimationFrame(animate);
+    frame = setTimeout(animate, 20);
   }
 }
 
@@ -212,7 +212,7 @@ byId("play").addEventListener("click", () => {
   byId("point-tip").hidden = true;
   playbackStart = performance.now() - (resume ? currentTime*1000 : 0);
   setPlayLabel("Пауза","pause");
-  frame = requestAnimationFrame(animate);
+  frame = setTimeout(animate, 20);
 });
 byId("timeline").addEventListener("input", event => chooseTime(event.target.valueAsNumber));
 
