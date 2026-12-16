@@ -1,4 +1,4 @@
-// Transcrypt'ed from Python, 2026-12-16 11:02:19
+// Transcrypt'ed from Python, 2026-12-16 11:18:30
 import {AssertionError, AttributeError, BaseException, DeprecationWarning, Exception, IndexError, IterableError, KeyError, NotImplementedError, RuntimeWarning, StopIteration, UserWarning, ValueError, Warning, __JsIterator__, __PyIterator__, __Terminal__, __add__, __and__, __call__, __class__, __envir__, __eq__, __floordiv__, __ge__, __get__, __getcm__, __getitem__, __getslice__, __getsm__, __gt__, __i__, __iadd__, __iand__, __idiv__, __ijsmod__, __ilshift__, __imatmul__, __imod__, __imul__, __in__, __init__, __ior__, __ipow__, __irshift__, __isub__, __ixor__, __jsUsePyNext__, __jsmod__, __k__, __kwargtrans__, __le__, __lshift__, __lt__, __matmul__, __mergefields__, __mergekwargtrans__, __mod__, __mul__, __ne__, __neg__, __nest__, __or__, __pow__, __pragma__, __pyUseJsNext__, __rshift__, __setitem__, __setproperty__, __setslice__, __sort__, __specialattrib__, __sub__, __super__, __t__, __terminal__, __truediv__, __withblock__, __xor__, _sort, abs, all, any, assert, bin, bool, bytearray, bytes, callable, chr, delattr, dict, dir, divmod, filter, float, getattr, hasattr, hex, input, int, isinstance, issubclass, len, list, map, max, min, object, oct, ord, pow, print, property, py_TypeError, py_enumerate, py_iter, py_metatype, py_next, py_reversed, py_typeof, range, repr, round, set, setattr, sorted, str, sum, tuple, zip} from './org.transcrypt.__runtime__.js';
 import {cos, pi, sin, sqrt} from './math.js';
 var __name__ = '__main__';
@@ -67,7 +67,7 @@ export var crossing = function (point, dt, k_over_m, component, g) {
 	}
 	return advance (point, (left + right) / 2, k_over_m, g);
 };
-export var simulate = function (ball_name, angle, initial_speed, height, air, world_name, restitution, custom) {
+export var simulate = function (ball_name, angle, initial_speed, height, air, world_name, restitution, custom, custom_world) {
 	if (typeof world_name == 'undefined' || (world_name != null && world_name.hasOwnProperty ("__kwargtrans__"))) {;
 		var world_name = 'earth';
 	};
@@ -77,8 +77,11 @@ export var simulate = function (ball_name, angle, initial_speed, height, air, wo
 	if (typeof custom == 'undefined' || (custom != null && custom.hasOwnProperty ("__kwargtrans__"))) {;
 		var custom = null;
 	};
+	if (typeof custom_world == 'undefined' || (custom_world != null && custom_world.hasOwnProperty ("__kwargtrans__"))) {;
+		var custom_world = null;
+	};
 	var ball = (ball_name == 'custom' ? custom : BALLS [ball_name]);
-	var world = WORLDS [world_name];
+	var world = (world_name == 'custom' ? custom_world : WORLDS [world_name]);
 	var g = world ['g'];
 	var k_over_m = (air ? drag_factor (ball, world ['rho']) / ball ['mass'] : 0);
 	var radians = (angle * pi) / 180;
@@ -100,7 +103,7 @@ export var simulate = function (ball_name, angle, initial_speed, height, air, wo
 		var vx = __left0__ [3];
 		var vy = __left0__ [4];
 		if (y > 0 || vy > 0) {
-			var dt = STEP;
+			var dt = (k_over_m == 0 ? 0.05 : STEP);
 			var drag_rate = k_over_m * (speed (vx, vy) + g * STEP);
 			if (drag_rate * dt > 0.15) {
 				var dt = 0.15 / drag_rate;
@@ -108,6 +111,9 @@ export var simulate = function (ball_name, angle, initial_speed, height, air, wo
 			var following = advance (point, dt, k_over_m, g);
 			if (vy > 0 && following [4] <= 0) {
 				var top = crossing (point, dt, k_over_m, 4, g);
+				if (k_over_m == 0) {
+					samples.append (top);
+				}
 				if (top [2] > apex [2]) {
 					var apex = top;
 				}

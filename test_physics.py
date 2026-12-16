@@ -132,3 +132,14 @@ class FlightChecks(unittest.TestCase):
         self.assertEqual(flight["samples"][-1][2], 0)
         circular = simulate("custom", 20, 40, 2, True, "earth", 0, {**body,"area": 0})
         self.assertGreater(circular["samples"][-1][1], flight["samples"][-1][1])
+
+    def test_custom_environment(self):
+        world = {"g": 4.0, "rho": 0.0}
+        flight = simulate("football", 0, 0, 8, True, "custom", 0.6, custom_world=world)
+        self.assertAlmostEqual(flight["impacts"][0]["before"][0], 2.0, places=8)
+        self.assertAlmostEqual(at_time(flight, 1.0)[2], 6.0)
+        self.assertAlmostEqual(flight["impacts"][0]["after"][4], 4.8, places=8)
+        self.assertEqual(flight["k_over_m"], 0)
+        dense = simulate("tennis", 30, 20, 2, True, "custom", 0, custom_world={"g":4.0,"rho":4.0})
+        vacuum = simulate("tennis", 30, 20, 2, True, "custom", 0, custom_world=world)
+        self.assertLess(dense["samples"][-1][1], vacuum["samples"][-1][1])

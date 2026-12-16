@@ -200,3 +200,27 @@ input[type=checkbox] {accent-color:#537b43}
   nav a:first-child {display:none}
   #save-comparison {margin-left:0}
 }
+
+.zoom-tools,.jump-tools {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.zoom-tools {margin:0 24px 4px;justify-content:flex-end}
+.zoom-tools button {min-width:36px}
+#zoom-level {min-width:3.1ch;text-align:center;font-size:.87rem;font-variant-numeric:tabular-nums}
+#plot.zoomed {cursor:grab;touch-action:none}
+#plot.zoomed:active {cursor:grabbing}
+#plot:focus-visible {outline:2px solid #caef74;outline-offset:2px;border-radius:4px}
+.graph-readings {margin:3px 24px 8px;font-size:.85rem;color:#edf6e3;font-variant-numeric:tabular-nums}
+.jump-tools {margin-bottom:12px}
+.jump-tools button {min-height:36px}
+.jump-tools button:disabled {opacity:.55;cursor:default}
+.comparison-table {margin-top:7px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;table-layout:fixed}
+.comparison-table th,.comparison-table td {padding:5px 3px;text-align:right;border-top:1px solid #655f7d;font-size:.78rem}
+.comparison-table th:first-child {text-align:left;width:31%}
+.comparison-table th {overflow-wrap:anywhere}
+.comparison-table td {overflow-wrap:normal}
+.world-name {grid-column:1/-1}
+#plot-ball,#comparison-settings {overflow-wrap:anywhere}
+@media(max-width:760px) {
+  .zoom-tools {margin-inline:12px}
+  .graph-readings {margin-inline:12px}
+  .comparison-table th,.comparison-table td {font-size:.72rem}
+}

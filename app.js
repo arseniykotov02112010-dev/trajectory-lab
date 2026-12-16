@@ -16,7 +16,10 @@ const parameters = [
 ];
 
 let flight, landing, currentTime = 0;
-let screenX, screenY, groundY, vectorScale;
+let screenX, screenY, groundY, vectorScale, viewport;
+const camera = {zoom:1, x:0, y:0};
+const maxZoom = 8;
+const paths = new WeakMap();
 let comparison = null, settings, activeImpact = null, afterImpact = false;
 let frame = null, playbackStart = 0, resume = false;
 const svgNS = "http://www.w3.org/2000/svg";
@@ -76,7 +79,6 @@ function selectedBall() {
 
 function readSettings() {
   const name = selectedBall();
-  byId("custom-fields").hidden = name !== "custom";
   const custom = {};
   if (name === "custom") {
     for (const key of customKeys) {
@@ -88,9 +90,16 @@ function readSettings() {
   }
   const [angle, velocity, height] = parameters.map(p => byId(p.id).valueAsNumber);
   const world = byId("world").value;
-  const air = byId("air").checked && WORLDS[world].rho > 0;
+  const gravity = byId("custom-gravity"), density = byId("custom-density");
+  let environment = WORLDS[world], worldName = worldNames[world];
+  if (world === "custom") {
+    if (!gravity.validity.valid || !density.validity.valid) return null;
+    environment = {g:gravity.valueAsNumber, rho:density.valueAsNumber};
+    worldName = byId("custom-world-name").value.trim() || "Своя планета";
+  }
+  const air = byId("air").checked && environment.rho > 0;
   const restitution = byId("bounce").checked ? byId("restitution").valueAsNumber : 0;
-  return {name, custom, angle, velocity, height, world, air, restitution};
+  return {name, custom, angle, velocity, height, world, worldName, environment, air, restitution};
 }
 
 function objectDescription(config) {
@@ -105,10 +114,12 @@ function refresh() {
   byId("restitution-row").hidden = !byId("bounce").checked;
   byId("restitution-value").textContent = format(byId("restitution").valueAsNumber);
   rangeFill(byId("restitution"));
+  byId("custom-world").hidden = byId("world").value !== "custom";
+  byId("custom-fields").hidden = selectedBall() !== "custom";
   const next = readSettings();
   byId("setup-error").hidden = next !== null;
   if (!next) {
-    byId("setup-error").textContent = "Проверьте свойства объекта. На графике пока предыдущий бросок.";
+    byId("setup-error").textContent = "Проверьте параметры объекта и небесного тела. На графике пока предыдущий бросок.";
     byId("play").disabled = true;
     byId("save-comparison").disabled = true;
     return;
@@ -117,10 +128,9 @@ function refresh() {
   resume = false;
   activeImpact = null;
   byId("point-tip").hidden = true;
-  const {name, angle, velocity, height, world, air, restitution, custom} = settings;
-  const environment = WORLDS[world];
+  const {name, angle, velocity, height, world, worldName, environment, air, restitution, custom} = settings;
   byId("air").disabled = environment.rho === 0;
-  flight = simulate(name, angle, velocity, height, air, world, restitution, custom);
+  flight = simulate(name, angle, velocity, height, air, world, restitution, custom, environment);
   landing = flight.samples.at(-1);
   vectorScale = 36 / Math.max(1, flight.samples.reduce((maximum, p) => Math.max(maximum, speed(p[3], p[4])), 0));
   currentTime = 0;
@@ -131,12 +141,12 @@ function refresh() {
   byId("last-distance").textContent = format(landing[1]);
   byId("peak").textContent = format(flight.apex[2]);
   byId("duration").textContent = format(landing[0]);
-  byId("plot-ball").textContent = `${ballNames[name]} · ${worldNames[world]}`;
+  byId("plot-ball").textContent = `${ballNames[name]} · ${worldName}`;
   byId("world-spec").textContent = `g = ${format(environment.g)} м/с² · ρ = ${format(environment.rho, 3)} кг/м³`;
   byId("ball-spec").textContent = objectDescription(settings);
   const b = name === "custom" ? custom : BALLS[name];
   const k = air ? drag_factor(b, environment.rho) : 0;
-  byId("ball-data").textContent = `${ballNames[name]} · ${worldNames[world]} · ${objectDescription(settings)} · k = ${format(k, 5)} кг/м.`;
+  byId("ball-data").textContent = `${ballNames[name]} · ${worldName} · ${objectDescription(settings)} · k = ${format(k, 5)} кг/м.`;
   const notes = {limit:"Достигнут предел в 20 отскоков.",slow:"Следующий отскок пропущен: вертикальная скорость меньше 0,35 м/с."};
   byId("flight-note").textContent = notes[flight.stop_reason] || "";
   byId("flight-note").hidden = !notes[flight.stop_reason];
@@ -151,7 +161,7 @@ function refresh() {
       byId("impact-select").add(new Option(`Касание ${index + 1} · ${format(impact.before[0], 3)} с`, index));
     });
   }
-  drawChart();
+  updateComparison();
 }
 
 function updateComparison() {
@@ -159,27 +169,76 @@ function updateComparison() {
   byId("save-comparison").textContent = comparison ? "Заменить сохранённый" : "Сохранить для сравнения";
   if (comparison) {
     const {config, flight: saved} = comparison;
-    const {name, world, angle, velocity, height, air, restitution} = config;
-    byId("comparison-settings").textContent = `${ballNames[name]} · ${worldNames[world]} · ${format(angle, 1)}° · ${format(velocity, 1)} м/с · высота ${format(height, 1)} м · ${air ? "сопротивление включено" : "сопротивление выключено"} · e = ${format(restitution)}`;
+    const {name, worldName, environment, angle, velocity, height, air, restitution} = config;
+    byId("comparison-settings").textContent = `${ballNames[name]} · ${worldName} · g = ${format(environment.g, 3)} м/с² · ρ = ${format(environment.rho, 3)} кг/м³ · ${format(angle, 1)}° · ${format(velocity, 1)} м/с · высота ${format(height, 1)} м · ${air ? "сопротивление включено" : "сопротивление выключено"} · e = ${format(restitution)}`;
     byId("comparison-object").textContent = objectDescription(config);
-    byId("comparison-results").textContent = `Первое касание ${format(saved.impacts[0].before[1])} м · последнее ${format(saved.samples.at(-1)[1])} м · вершина ${format(saved.apex[2])} м · ${format(saved.samples.at(-1)[0])} с`;
+    const rows = [
+      ["Первое касание", flight.impacts[0].before[1], saved.impacts[0].before[1], "м"],
+      ["Последнее касание", landing[1], saved.samples.at(-1)[1], "м"],
+      ["Макс. высота", flight.apex[2], saved.apex[2], "м"],
+      ["Время полёта", landing[0], saved.samples.at(-1)[0], "с"],
+    ];
+    const table = byId("comparison-results");
+    table.replaceChildren();
+    for (const [label, current, previous, unit] of rows) {
+      const row = table.insertRow();
+      const heading = document.createElement("th");
+      heading.scope = "row";
+      heading.textContent = label;
+      row.appendChild(heading);
+      const delta = current - previous;
+      const sign = delta >= 0.005 ? "+" : "";
+      for (const value of [format(current), format(previous), sign+format(delta)]) {
+        row.insertCell().textContent = `${value} ${unit}`;
+      }
+    }
   }
-  drawChart();
+  fitChart();
 }
 
-// Отбрасываем точки, расположенные ближе половины пикселя. Физические
-// данные остаются полными, это упрощает только рисование SVG.
-function chartPath(samples) {
+// Храним путь при масштабе общего вида. При смещении и увеличении
+// меняется преобразование SVG, поэтому путь не нужно собирать каждый кадр.
+function chartPath(samples, baseScale) {
+  const cached = paths.get(samples);
+  if (cached?.scale === baseScale) return cached.path;
   let path = "", lastX = -Infinity, lastY = -Infinity;
   for (let i = 0; i < samples.length; i++) {
-    const x = screenX(samples[i][1]), y = screenY(samples[i][2]);
-    if (i === samples.length - 1 || Math.hypot(x-lastX, y-lastY) >= 0.5) {
-      path += `${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
+    const x = samples[i][1] * baseScale, y = -samples[i][2] * baseScale;
+    // Даже при максимальном увеличении промежуток меньше одного пикселя.
+    if (i === samples.length - 1 || Math.hypot(x-lastX, y-lastY) >= 0.8 / maxZoom) {
+      path += `${i ? "L" : "M"}${x.toFixed(3)} ${y.toFixed(3)}`;
       lastX = x;
       lastY = y;
     }
   }
+  paths.set(samples,{scale:baseScale,path});
   return path;
+}
+
+function positionCamera(x, y) {
+  const edge = 1 - 1 / camera.zoom;
+  camera.x = Math.min(edge, Math.max(0, x));
+  camera.y = Math.min(edge, Math.max(0, y));
+}
+
+function fitChart() {
+  camera.zoom = 1;
+  positionCamera(0,0);
+  drawChart();
+}
+
+function zoomChart(factor) {
+  const {left, right, top, bottom} = viewport;
+  const [,x,y] = at_time(flight,currentTime);
+  const px = screenX(x), py = screenY(y);
+  const visible = px >= left && px <= right && py >= top && py <= bottom;
+  const anchorX = visible ? (px-left)/(right-left) : 0.5;
+  const anchorY = visible ? (bottom-py)/(bottom-top) : 0.5;
+  const oldZoom = camera.zoom;
+  camera.zoom = Math.max(1, Math.min(maxZoom, oldZoom * factor));
+  const difference = 1/oldZoom - 1/camera.zoom;
+  positionCamera(camera.x + anchorX*difference, camera.y + anchorY*difference);
+  drawChart();
 }
 
 // Округлённый шаг сетки: 1, 2, 5 или 10, умноженные на степень десяти.
@@ -197,43 +256,59 @@ function drawChart() {
   plot.setAttribute("viewBox", `0 0 ${width} ${height}`);
   grid.replaceChildren(); curve.replaceChildren(); savedCurve.replaceChildren();
   const left = 48, right = width - 42, top = 37;
-  groundY = height - 54;
-  // Одинаковый масштаб по обеим осям сохраняет действительный угол броска.
+  const bottom = height - 54;
+  const spanX = right-left, spanY = bottom-top;
+  viewport = {left,right,top,bottom};
+  // Один масштаб по осям сохраняет угол полёта при любом увеличении.
   const saved = comparison?.flight;
   const distance = Math.max(landing[1], saved?.samples.at(-1)[1] ?? 0);
   const peak = Math.max(flight.apex[2], saved?.apex[2] ?? 0);
-  const scale = Math.min((right-left)/Math.max(distance*1.12, 1), (groundY-top)/Math.max(peak*1.2, 1));
-  screenX = x => left + x * scale;
+  const baseScale = Math.min(spanX/Math.max(distance*1.12, 1), spanY/Math.max(peak*1.2, 1));
+  const scale = baseScale * camera.zoom;
+  const originX = left - camera.x * spanX * camera.zoom;
+  groundY = bottom + camera.y * spanY * camera.zoom;
+  screenX = x => originX + x * scale;
   screenY = y => groundY - y * scale;
-  const spacing = niceStep(Math.max(39, (right-left)/10) / scale);
-  const maxX = (right-left) / scale, maxY = (groundY-top) / scale;
+  const minX = camera.x * spanX / baseScale, minY = camera.y * spanY / baseScale;
+  const maxX = minX + spanX/scale, maxY = minY + spanY/scale;
+  const spacing = niceStep(Math.max(39, spanX/10) / scale);
+  byId("zoom-level").textContent = format(camera.zoom, 1).replace(/,0$/, "")+"×";
+  byId("zoom-out").disabled = camera.zoom <= 1;
+  byId("zoom-in").disabled = camera.zoom >= maxZoom;
+  byId("zoom-fit").disabled = camera.zoom === 1;
+  plot.classList.toggle("zoomed",camera.zoom > 1);
+  const clip = byId("plot-clip-rect");
+  for (const [key,value] of Object.entries({x:left-5,y:top-5,width:spanX+10,height:spanY+10})) {
+    clip.setAttribute(key,value);
+  }
+  const transform = `translate(${originX} ${groundY}) scale(${camera.zoom})`;
   const line = (parent, x1, y1, x2, y2, stroke, extra={}) =>
     svgElement(parent, "line", {x1,y1,x2,y2,stroke,...extra});
   const label = (parent, x, y, value, extra={}) =>
     svgElement(parent, "text", {x,y,fill:"#c0d0c1","font-size":12,...extra}, value);
   // Крупные деления подписаны в метрах. Тонкая сетка делит каждое деление на пять.
-  for (let i=0; i*spacing/5 <= maxX; i++) {
+  for (let i=Math.ceil(minX/(spacing/5)); i*spacing/5 <= maxX; i++) {
     const x = i*spacing/5, px = screenX(x);
-    line(grid,px,top,px,groundY,i%5 ? "#273b31" : "#385043");
-    if (i%5===0) label(grid,px,groundY+17,Number(x.toPrecision(5)).toLocaleString("ru-RU"),{"text-anchor":"middle"});
+    line(grid,px,top,px,bottom,i%5 ? "#273b31" : "#385043");
+    if (i%5===0) label(grid,px,bottom+17,Number(x.toPrecision(5)).toLocaleString("ru-RU"),{"text-anchor":"middle"});
   }
-  for (let i=0; i*spacing/5 <= maxY; i++) {
+  for (let i=Math.ceil(minY/(spacing/5)); i*spacing/5 <= maxY; i++) {
     const y = i*spacing/5, py = screenY(y);
     line(grid,left,py,right,py,i%5 ? "#273b31" : "#385043");
     if (i%5===0) label(grid,left-7,py+4,Number(y.toPrecision(5)).toLocaleString("ru-RU"),{"text-anchor":"end"});
   }
-  line(grid,left,top,left,groundY,"#718775");
-  line(grid,left,groundY,right,groundY,"#718775");
+  line(grid,left,top,left,bottom,"#718775");
+  line(grid,left,bottom,right,bottom,"#718775");
   label(grid,left,16,"Высота y, м"); label(grid,right,height-2,"Расстояние x, м",{"text-anchor":"end"});
   if (saved) {
-    svgElement(savedCurve,"path",{d:chartPath(saved.samples), class:"saved-path", fill:"none"});
+    svgElement(savedCurve,"path",{d:chartPath(saved.samples,baseScale), transform,"vector-effect":"non-scaling-stroke", class:"saved-path", fill:"none"});
   }
-  svgElement(curve,"path",{d:chartPath(flight.samples), fill:"none", stroke:"#cef581","stroke-width":3,"stroke-linejoin":"round"});
+  svgElement(curve,"path",{d:chartPath(flight.samples,baseScale), transform,"vector-effect":"non-scaling-stroke", fill:"none", stroke:"#cef581","stroke-width":3,"stroke-linejoin":"round"});
   // У вершины ставим ориентир и проводим вертикаль до земли.
   const [ta, xa, ya] = flight.apex;
   if (ta > 0 && landing[0] > ta) {
     const x = screenX(xa), y = screenY(ya);
-    line(curve,x,y+5,x,groundY,"#7b926f",{"stroke-dasharray":"3 5"});
+    line(curve,x,y+5,x,Math.min(groundY,bottom),"#7b926f",{"stroke-dasharray":"3 5"});
     svgElement(curve,"circle",{cx:x,cy:y,r:3.5,fill:"#1c3025",stroke:"#d4ef9b","stroke-width":2});
     label(curve,Math.min(x+7,right-54),y-9,"Вершина",{fill:"#d3e8b4"});
   }
@@ -263,7 +338,14 @@ function showTime(seconds) {
   marker.replaceChildren();
   const cx = screenX(x), cy = screenY(y);
   // Подсказка возле выбранной точки особенно удобна на телефоне.
+  const {left,right,top,bottom} = viewport;
+  const visible = cx >= left-1 && cx <= right+1 && cy >= top-1 && cy <= bottom+1;
+  byId("jump-impact").disabled = !flight.impacts.some(entry => entry.before[0] > t);
+  byId("jump-apex").disabled = flight.apex[0] === 0;
+  byId("graph-readings").textContent = `t ${format(t)} с · x ${format(x)} м · y ${format(y)} м · |v| ${format(speed(vx,vy))} м/с`;
   const tip = byId("point-tip");
+  tip.style.visibility = visible ? "" : "hidden";
+  if (!visible) return;
   if (!tip.hidden) {
     tip.textContent = `t = ${format(t)} с
 (x; y) = (${format(x)}; ${format(y)}) м
@@ -346,9 +428,46 @@ byId("timeline").addEventListener("input", event => chooseTime(event.target.valu
 
 // При вертикальном броске две точки могут лежать на одном месте.
 // Если расстояния почти равны, выбираем момент ближе к текущему времени.
-byId("plot").addEventListener("click", event => {
+let drag = null, dragged = false;
+const plot = byId("plot");
+plot.addEventListener("pointerdown", event => {
+  dragged = false;
+  if (camera.zoom === 1 || event.button !== 0 || !event.isPrimary) return;
+  drag = {id:event.pointerId, x:event.clientX, y:event.clientY, startX:camera.x, startY:camera.y};
+});
+plot.addEventListener("pointermove", event => {
+  if (!drag || drag.id !== event.pointerId) return;
+  const dx = event.clientX-drag.x, dy = event.clientY-drag.y;
+  if (!dragged && Math.hypot(dx,dy) < 5) return;
+  if (!dragged) plot.setPointerCapture(event.pointerId);
+  dragged = true;
+  const {left,right,top,bottom} = viewport;
+  positionCamera(drag.startX - dx/((right-left)*camera.zoom),
+    drag.startY + dy/((bottom-top)*camera.zoom));
+  drawChart();
+});
+for (const eventName of ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"]) {
+  plot.addEventListener(eventName, event => {
+    if (drag?.id === event.pointerId && (eventName !== "pointerleave" || !dragged)) drag = null;
+  });
+}
+plot.addEventListener("keydown", event => {
+  const direction = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[event.key];
+  if (!direction || camera.zoom === 1) return;
+  event.preventDefault();
+  positionCamera(camera.x + direction[0]*0.1/camera.zoom, camera.y + direction[1]*0.1/camera.zoom);
+  drawChart();
+});
+byId("zoom-in").addEventListener("click", () => zoomChart(1.5));
+byId("zoom-out").addEventListener("click", () => zoomChart(1/1.5));
+byId("zoom-fit").addEventListener("click", fitChart);
+
+plot.addEventListener("click", event => {
+  if (dragged) return;
   const rect = byId("plot").getBoundingClientRect();
   const mx = event.clientX-rect.left, my = event.clientY-rect.top;
+  const {left,right,top,bottom} = viewport;
+  if (mx < left-6 || mx > right+6 || my < top-6 || my > bottom+6) return;
   let nearby = null, gap = 6;
   flight.impacts.forEach((impact, index) => {
     const distance = Math.hypot(screenX(impact.before[1])-mx, groundY-my);
@@ -390,6 +509,13 @@ function chooseImpact(index) {
   chooseTime(flight.impacts[index].before[0], true, index);
 }
 
+byId("jump-start").addEventListener("click", () => chooseTime(0));
+byId("jump-apex").addEventListener("click", () => chooseTime(flight.apex[0], true));
+byId("jump-impact").addEventListener("click", () => {
+  const next = flight.impacts.findIndex(impact => impact.before[0] > currentTime);
+  if (next >= 0) chooseImpact(next);
+});
+
 byId("impact-select").addEventListener("change", event => {
   if (event.target.value === "") chooseTime(currentTime);
   else chooseImpact(Number(event.target.value));
@@ -397,8 +523,8 @@ byId("impact-select").addEventListener("change", event => {
 for (const [id, after] of [["before-impact", false], ["after-impact", true]]) {
   byId(id).addEventListener("click", () => chooseTime(currentTime, true, activeImpact, after));
 }
-for (const input of document.querySelectorAll('input[name="ball"], #air, #world, #bounce, #restitution, #custom-fields input')) {
-  input.addEventListener(input.matches("#restitution, #custom-fields input") ? "input" : "change", refresh);
+for (const input of document.querySelectorAll('input[name="ball"], #air, #world, #bounce, #restitution, #custom-fields input, #custom-world input')) {
+  input.addEventListener(input.matches("#restitution, #custom-fields input, #custom-world input") ? "input" : "change", refresh);
 }
 for (const id of ["vectors", "components"]) {
   byId(id).addEventListener("change", () => showTime(currentTime));
@@ -418,6 +544,9 @@ byId("reset").addEventListener("click", () => {
   byId("bounce").checked = true;
   byId("restitution").value = "0.6";
   byId("world").value = "earth";
+  for (const id of ["custom-gravity","custom-density","custom-world-name"]) {
+    byId(id).value = byId(id).defaultValue;
+  }
   for (const key of customKeys) {
     const field = byId("custom-" + key);
     field.value = field.defaultValue;

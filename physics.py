@@ -7,7 +7,7 @@ from math import pi, cos, sin, sqrt
 
 G = 9.81       # Ускорение свободного падения у поверхности Земли, м/с².
 RHO = 1.225    # Плотность неподвижного воздуха, кг/м³.
-STEP = 0.005   # Максимальный расчётный шаг, с.
+STEP = 0.005   # Максимальный расчётный шаг с сопротивлением, с.
 MIN_BOUNCE_VY = 0.35  # Отскоки с меньшей вертикальной скоростью пропускаем.
 MAX_BOUNCES = 20      # Ограничивает длительность идеально упругого опыта.
 
@@ -84,10 +84,10 @@ def crossing(point, dt, k_over_m, component, g):
 
 
 def simulate(ball_name, angle, initial_speed, height, air,
-             world_name="earth", restitution=0, custom=None):
+             world_name="earth", restitution=0, custom=None, custom_world=None):
     """Рассчитываем бросок и отскоки, сохраняя скорость до и после удара."""
     ball = custom if ball_name == "custom" else BALLS[ball_name]
-    world = WORLDS[world_name]
+    world = custom_world if world_name == "custom" else WORLDS[world_name]
     g = world["g"]
     k_over_m = drag_factor(ball, world["rho"]) / ball["mass"] if air else 0
     radians = angle * pi / 180
@@ -104,7 +104,9 @@ def simulate(ball_name, angle, initial_speed, height, air,
     while True:
         t, x, y, vx, vy = point
         if y > 0 or vy > 0:
-            dt = STEP
+            # При постоянном ускорении advance точно даёт параболу.
+            # Для длинных полётов в вакууме достаточно узлов через 0,05 с.
+            dt = 0.05 if k_over_m == 0 else STEP
             # При большом S/m сопротивление может быстро изменить скорость.
             # Уменьшаем шаг, чтобы за него сопротивление не успело развернуть тело.
             drag_rate = k_over_m * (speed(vx, vy) + g * STEP)
@@ -113,6 +115,8 @@ def simulate(ball_name, angle, initial_speed, height, air,
             following = advance(point, dt, k_over_m, g)
             if vy > 0 and following[4] <= 0:
                 top = crossing(point, dt, k_over_m, 4, g)
+                if k_over_m == 0:
+                    samples.append(top)
                 if top[2] > apex[2]:
                     apex = top
             if following[2] > 0:

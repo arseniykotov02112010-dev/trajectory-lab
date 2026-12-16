@@ -45,11 +45,12 @@ document.querySelector("iframe").onload = async function () {
     check(Number(vertical.getAttribute("y2")) > Number(vertical.getAttribute("y1")),"Вертикальная стрелка на спуске");
     get("save-comparison").click();
     const savedSettings = get("comparison-settings").textContent;
-    const savedResults = get("comparison-results").textContent;
+    const savedValues = () => [...get("comparison-results").rows].map(row=>row.cells[2].textContent).join("|");
+    const savedResults = savedValues();
     set("world", "moon", "change");
     check(get("air").disabled && get("world-spec").textContent.includes("1,62"),"Луна без атмосферы");
     check(get("comparison-settings").textContent===savedSettings &&
-      get("comparison-results").textContent===savedResults &&
+      savedValues()===savedResults &&
       get("comparison-curve").querySelector("path").getAttribute("d")!==get("curve").querySelector("path").getAttribute("d"),"Два разных броска на общей сетке");
     get("remove-comparison").click();
     check(get("comparison").hidden && !get("comparison-curve").firstChild,"Снятие сравнения");
@@ -68,6 +69,48 @@ document.querySelector("iframe").onload = async function () {
     const theme = doc.documentElement.dataset.theme;
     check(this.contentWindow.localStorage.getItem("trajectory-theme")===theme,"Тема меняется и сохраняется");
     this.contentWindow.localStorage.removeItem("trajectory-theme");
+
+    seek("1");
+    const pathTransform = () => get("curve").querySelector("path").getAttribute("transform");
+    const fittedPath = pathTransform();
+    const markerPosition = () => get("marker").lastElementChild?.getAttribute("cx");
+    const pivot = markerPosition();
+    get("zoom-in").click();
+    check(pathTransform()!==fittedPath && get("zoom-level").textContent==="1,5×" &&
+      Math.abs(Number(markerPosition())-Number(pivot))<0.01,"Приближение держит выбранную точку");
+    const zoomPath = pathTransform();
+    get("plot").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
+    check(pathTransform()!==zoomPath,"Смещение графика при увеличении");
+    get("zoom-out").click();
+    check(pathTransform()===fittedPath,"Уменьшение возвращает общий вид");
+    get("zoom-in").click();
+    get("zoom-fit").click();
+    check(pathTransform()===fittedPath && get("zoom-fit").disabled,"Кнопка «Весь полёт»");
+    get("jump-apex").click();
+    check(Math.abs(numeric("pvy"))<=0.01,"Быстрый переход к вершине");
+    get("jump-start").click();
+    check(get("timeline").valueAsNumber===0,"Быстрый переход к старту");
+    get("jump-impact").click();
+    check(numeric("py")===0 && get("impact-select").value==="0","Быстрый переход к касанию");
+
+    set("world","custom","change");
+    set("custom-world-name","Учебная планета");
+    set("custom-gravity","4");
+    set("custom-density","0");
+    check(get("plot-ball").textContent.includes("Учебная планета") && get("air").disabled,"Своё небесное тело и вакуум");
+    seek("1");
+    check(Math.abs(numeric("pvy")-(component-4))<0.0051,"Своя гравитация меняет скорость");
+    set("custom-density","5");
+    check(!get("air").disabled,"Своя атмосфера включает доступ к сопротивлению");
+    get("save-comparison").click();
+    const comparisonLabel = get("comparison-settings").textContent;
+    set("custom-gravity","8");
+    check(get("comparison-settings").textContent===comparisonLabel && get("comparison-results").rows.length===4 &&
+      [...get("comparison-results").rows].some(row=>!row.lastElementChild.textContent.startsWith("0,00")),"Свои параметры сохранены, разница пересчитана");
+    set("custom-gravity","0");
+    check(!get("setup-error").hidden && get("play").disabled,"Проверка своей гравитации");
+    set("custom-gravity","4");
+    get("remove-comparison").click();
 
     seek("500");
     check(get("time-error").textContent.length>0,"Время за пределами графика");
@@ -92,6 +135,7 @@ document.querySelector("iframe").onload = async function () {
     get("play").click();
     await new Promise(done=>setTimeout(done,3400));
     check(get("play").textContent.includes("Ещё раз") && numeric("py")===0 && numeric("px")===numeric("last-distance"),"Продолжение до последнего касания");
+    get("save-comparison").click();
     this.width = 360;
     await new Promise(done=>setTimeout(done,150));
     check(doc.documentElement.scrollWidth <= 360 && get("plot").clientWidth > 200,"Мобильная ширина 360 px");
