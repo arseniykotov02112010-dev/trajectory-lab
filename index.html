@@ -31,32 +31,64 @@
   </svg>
   <header><div class="header-inner">
     <a href="#simulator" class="brand"><img src="assets/sirius.svg" alt=""><span>Сириус<small>Физическая лаборатория</small></span></a>
-    <nav aria-label="Навигация"><a href="#simulator"><svg class="ico"><use href="#i-flight"/></svg>Симулятор</a><a href="#formulas"><svg class="ico"><use href="#i-book"/></svg>Формулы</a></nav>
+    <nav aria-label="Навигация"><a href="#simulator"><svg class="ico"><use href="#i-flight"/></svg>Симулятор</a><a href="#formulas"><svg class="ico"><use href="#i-book"/></svg>Формулы</a><button id="theme" class="secondary theme" type="button" aria-pressed="false">Тёмная тема</button></nav>
   </div></header>
   <main id="simulator">
-    <div class="intro"><h1>Лаборатория полёта</h1><p>Выберите мяч, задайте условия броска и исследуйте его траекторию.</p></div>
+    <div class="intro"><h1>Лаборатория полёта</h1><p>Выберите объект и небесное тело, задайте условия броска и исследуйте его траекторию.</p></div>
     <noscript>Для расчёта и анимации включите JavaScript в браузере.</noscript>
     <div class="workspace">
       <section class="plot-panel" aria-labelledby="plot-title">
         <div class="plot-head"><h2 id="plot-title"><svg class="ico"><use href="#i-flight"/></svg>Траектория</h2><span class="legend"><i></i><span id="plot-ball">Футбольный мяч</span></span></div>
-        <div class="graph-area"><svg id="plot" aria-labelledby="chart-title chart-desc" role="img"><title id="chart-title">График полёта мяча</title><desc id="chart-desc">Расстояние по горизонтали, высота по вертикали. Для выбора точки с клавиатуры введите время под графиком.</desc><g id="grid"></g><g id="curve"></g><g id="marker"></g></svg><div id="point-tip" hidden></div></div>
+        <div class="graph-area"><svg id="plot" aria-labelledby="chart-title chart-desc" role="img"><title id="chart-title">График полёта мяча</title><desc id="chart-desc">Расстояние по горизонтали, высота по вертикали. Для выбора точки с клавиатуры введите время под графиком.</desc><defs>
+          <marker id="arrow-v" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L6 3 L0 6Z" fill="var(--vector)"/></marker>
+          <marker id="arrow-x" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L6 3 L0 6Z" fill="var(--vector-x)"/></marker>
+          <marker id="arrow-y" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L6 3 L0 6Z" fill="var(--vector-y)"/></marker>
+        </defs><g id="grid"></g><g id="comparison-curve"></g><g id="curve"></g><g id="marker"></g></svg><div id="point-tip" hidden></div></div>
+        <div class="graph-tools">
+          <label><input id="vectors" type="checkbox" checked> Вектор v</label>
+          <label><input id="components" type="checkbox"> Проекции vₓ и vᵧ</label>
+          <button id="save-comparison" class="graph-button" type="button">Сохранить для сравнения</button>
+        </div>
+        <div id="comparison" class="comparison" hidden>
+          <div class="comparison-heading"><span><i></i><strong>Сохранённый бросок</strong></span><button id="remove-comparison" class="graph-button" type="button">Убрать</button></div>
+          <p id="comparison-settings"></p>
+          <p id="comparison-object"></p>
+          <p id="comparison-results"></p>
+        </div>
         <p class="graph-hint"><svg class="ico"><use href="#i-cursor"/></svg>Нажмите на траекторию, чтобы исследовать точку</p>
         <div class="totals">
-          <div><span><svg class="ico"><use href="#i-range"/></svg>Дальность</span><strong id="distance">—</strong> <small>м</small></div>
+          <div><span><svg class="ico"><use href="#i-range"/></svg>Первое касание</span><strong id="distance">—</strong> <small>м</small></div>
           <div><span><svg class="ico"><use href="#i-height"/></svg>Макс. высота</span><strong id="peak">—</strong> <small>м</small></div>
           <div><span><svg class="ico"><use href="#i-time"/></svg>Время полёта</span><strong id="duration">—</strong> <small>с</small></div>
+          <div id="last-distance-row" hidden><span>Последнее касание</span><strong id="last-distance">—</strong> <small>м</small></div>
         </div>
+        <p id="flight-note" class="flight-note" hidden></p>
       </section>
       <section class="panel controls" aria-labelledby="setup-title">
         <h2 id="setup-title"><svg class="ico"><use href="#i-settings"/></svg>Условия броска</h2>
-        <fieldset><legend>Мяч</legend><div class="balls">
+        <fieldset><legend>Объект</legend><div class="balls">
           <label><input type="radio" name="ball" value="football" checked><span><svg aria-hidden="true"><use href="#ball-football"/></svg>Футбольный</span></label>
           <label><input type="radio" name="ball" value="tennis"><span><svg aria-hidden="true"><use href="#ball-tennis"/></svg>Теннисный</span></label>
           <label><input type="radio" name="ball" value="bowling"><span><svg aria-hidden="true"><use href="#ball-bowling"/></svg>Для боулинга</span></label>
+          <label><input type="radio" name="ball" value="custom"><span><svg class="ico" aria-hidden="true"><use href="#i-settings"/></svg>Другой объект</span></label>
         </div></fieldset>
+        <fieldset id="custom-fields" class="custom-fields" hidden>
+          <legend>Свойства объекта</legend>
+          <label>Масса, кг<input id="custom-mass" type="number" min="0.01" max="1000" step="any" value="0.43" required></label>
+          <label>Диаметр, см<input id="custom-diameter" type="number" min="1" max="50" step="any" value="22" required></label>
+          <label>Коэфф. сопротивления C<sub>d</sub><input id="custom-cd" type="number" min="0" max="3" step="any" value="0.25" required></label>
+          <label>Площадь сечения, м²<input id="custom-area" type="number" min="0.0001" max="0.5" step="any" placeholder="По диаметру"></label>
+          <p>Оставьте площадь пустой для круглого сечения.</p>
+        </fieldset>
+        <label class="world-field" for="world">Небесное тело</label>
+        <select id="world"><option value="earth">Земля</option><option value="mars">Марс</option><option value="moon">Луна</option></select>
+        <p id="world-spec"></p>
         <p id="ball-spec"></p>
         <div id="parameters"></div>
         <label class="air"><span>Сопротивление воздуха</span><input id="air" type="checkbox" role="switch" checked><i aria-hidden="true"></i></label>
+        <label class="air"><span>Отскоки от поверхности</span><input id="bounce" type="checkbox" role="switch" checked><i aria-hidden="true"></i></label>
+        <div id="restitution-row"><label for="restitution">Упругость отскока</label><output id="restitution-value" for="restitution">0,60</output><input id="restitution" type="range" min="0" max="1" value="0.6" step="0.01" aria-describedby="restitution-hint"><p id="restitution-hint">0 — без отскока, 1 — идеально упругий удар.</p></div>
+        <p id="setup-error" class="error" role="status" hidden></p>
         <div class="actions"><button id="play" type="button" class="primary"><svg class="ico"><use href="#i-play"/></svg><span>Пуск</span></button><button id="reset" class="secondary" title="Вернуть начальные настройки" aria-label="Вернуть начальные настройки"><svg class="ico"><use href="#i-reset"/></svg></button></div>
       </section>
     </div>
@@ -65,6 +97,14 @@
         <form id="seek"><label for="seconds">Время, с</label><input id="seconds" type="text" inputmode="decimal" value="0" required autocomplete="off" aria-describedby="time-error"><button class="secondary">Найти</button></form></div>
       <p id="time-error" class="error" role="alert"></p>
       <div class="ruler"><label for="timeline">Момент полёта</label><output id="moment" for="timeline">0,00 с</output><input id="timeline" type="range" min="0" max="1" step="any" value="0"></div>
+      <div id="impact-controls" class="impact-controls" hidden>
+        <label for="impact-select">Касание поверхности</label>
+        <select id="impact-select"></select>
+        <div id="impact-side" role="group" aria-label="Скорость в момент удара">
+          <button id="before-impact" class="secondary" type="button" aria-pressed="true">До удара</button>
+          <button id="after-impact" class="secondary" type="button" aria-pressed="false">После удара</button>
+        </div>
+      </div>
       <dl class="readings">
         <div><dt>Координата <b>x</b></dt><dd><span id="px">—</span> <small>м</small></dd></div>
         <div><dt>Координата <b>y</b></dt><dd><span id="py">—</span> <small>м</small></dd></div>
@@ -76,11 +116,17 @@
     <section id="formulas" class="guide"><div class="guide-title"><svg class="ico"><use href="#i-book"/></svg><h2>Справочник формул</h2></div>
       <div class="chapters">
         <article><h3>Скорость и её проекции</h3><div class="equation">vₓ₀ = v₀ cos α<br>vᵧ₀ = v₀ sin α<br>v = √(vₓ² + vᵧ²)</div><p>Угол α отсчитывается от горизонтали. Ось x направлена вправо, ось y — вверх. На спуске vᵧ отрицательна.</p></article>
-        <article><h3>Сопротивление воздуха</h3><div class="equation">F<sub>сопр</sub> = kv²<br>k = ½ρC<sub>d</sub>S<br>S = π(d/2)²</div><p>Сила направлена против скорости. S — площадь поперечного сечения мяча, d — его диаметр, ρ = 1,225 кг/м³ — плотность воздуха.</p></article>
-        <article><h3>Как меняется скорость</h3><div class="equation">aₓ = −kvvₓ / m<br>aᵧ = −g − kvvᵧ / m</div><p>По второму закону Ньютона ускорение равно силе, делённой на массу m. Тяжесть направлена вниз. В модели g = 9,81 м/с².</p></article>
+        <article><h3>Сопротивление воздуха</h3><div class="equation">F<sub>сопр</sub> = kv²<br>k = ½ρC<sub>d</sub>S<br>S = π(d/2)²</div><p>Сила направлена против скорости. S — площадь поперечного сечения мяча, d — его диаметр, ρ — плотность атмосферы выбранного небесного тела.</p></article>
+        <article><h3>Как меняется скорость</h3><div class="equation">aₓ = −kvvₓ / m<br>aᵧ = −g − kvvᵧ / m</div><p>По второму закону Ньютона ускорение равно силе, делённой на массу m. Тяжесть направлена вниз. Ускорение свободного падения g зависит от выбранного небесного тела.</p></article>
       </div>
-      <details><summary>Параметры мяча и границы модели</summary><div class="details-body"><p>Для выбранного мяча используются следующие значения.</p><p id="ball-data" class="model-values"></p><p>Мяч считаем материальной точкой. Воздух неподвижен, вращение и отскок опущены. Масса и диаметр представляют один образец каждого мяча. Коэффициент сопротивления C<sub>d</sub> приближённый и постоянный. У настоящего мяча он зависит в том числе от скорости и поверхности. Полёт заканчивается при y = 0.</p><a href="https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/">Уравнение сопротивления воздуха · NASA</a></div></details>
-      <details><summary>Как построен график и как проверить расчёт</summary><div class="details-body"><p>Делим полёт на шаги по 0,005 с. Сначала оцениваем скорость в середине шага по формуле vₓ = vₓ₀ + aₓΔt (так же для y). По этой скорости вычисляем силу и ускорение. Обновляем координаты по формуле x ≈ x₀ + vₓ&nbsp;ср · Δt, а скорость — по ускорению в середине шага. Вершину и касание земли уточняем внутри шага.</p><p>При выключенном сопротивлении k = 0. Тогда координаты можно проверить вручную для любого момента полёта.</p><div class="equation">x = vₓ₀t<br>y = h₀ + vᵧ₀t − gt²/2<br>vₓ = vₓ₀, &nbsp; vᵧ = vᵧ₀ − gt</div><a href="https://github.com/arseniykotov02112010-dev/trajectory-lab/blob/main/physics.py">Открыть формулы в Python</a></div></details>
+      <details><summary>Параметры объекта и границы модели</summary><div class="details-body"><p>Для выбранного объекта используются следующие значения.</p><p id="ball-data" class="model-values"></p><p>Объект считаем материальной точкой. Атмосфера неподвижна. Вращение, трение о поверхность и качение опущены. Масса и диаметр представляют один образец каждого мяча. Коэффициент сопротивления C<sub>d</sub> приближённый и постоянный. У настоящего мяча он зависит в том числе от скорости и поверхности.</p><a href="https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/drag-equation/">Уравнение сопротивления воздуха · NASA</a></div></details>
+      <details><summary>Небесные тела и отскок</summary><div class="details-body">
+        <p>Модель использует постоянные g и ρ вблизи поверхности. Для Земли это 9,81 м/с² и 1,225 кг/м³, для Марса — 3,71 м/с² и приближённо 0,020 кг/м³. Для Луны взяты 1,62 м/с² и 0 кг/м³.</p>
+        <div class="equation">vᵧ после = −e · vᵧ до<br>vₓ после = vₓ до</div>
+        <p>При y = 0 вертикальная скорость меняет знак. Коэффициент e задаёт долю её модуля, которая остаётся после удара. Горизонтальная скорость сохраняется. Расчёт пропускает отскоки с вертикальной скоростью старта ниже 0,35 м/с и ограничен 20 отскоками.</p>
+        <p><a href="https://www.esa.int/articles/meet-mars">Гравитация Марса · ESA</a> · <a href="https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/mars-atmosphere-equation-metric/">Модель атмосферы Марса · NASA</a> · <a href="https://www-k12.atmos.washington.edu/k12/modules/mars_info.html">Приближённая плотность у поверхности</a> · <a href="https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html">Луна · NASA</a></p>
+      </div></details>
+      <details><summary>Как построен график и как проверить расчёт</summary><div class="details-body"><p>Делим полёт на шаги до 0,005 с. При сильном сопротивлении шаг уменьшается. Сначала оцениваем скорость в середине шага по формуле vₓ = vₓ₀ + aₓΔt (так же для y). По этой скорости вычисляем силу и ускорение. Обновляем координаты по формуле x ≈ x₀ + vₓ&nbsp;ср · Δt, а скорость — по ускорению в середине шага. Вершину и касание земли уточняем внутри шага.</p><p>При выключенном сопротивлении k = 0. Тогда координаты можно проверить вручную до первого касания или на отдельном участке после отскока, подставив его начальные условия.</p><div class="equation">x = vₓ₀t<br>y = h₀ + vᵧ₀t − gt²/2<br>vₓ = vₓ₀, &nbsp; vᵧ = vᵧ₀ − gt</div><a href="https://github.com/arseniykotov02112010-dev/trajectory-lab/blob/main/physics.py">Открыть формулы в Python</a></div></details>
     </section>
   </main>
   <footer><div><span>Лаборатория полёта</span><span>выполнил Арсений Котов 2 группа</span></div></footer>

@@ -5,6 +5,10 @@ const result = document.querySelector("#result");
 document.querySelector("iframe").onload = async function () {
   const doc = this.contentDocument, get = id => doc.getElementById(id);
   const checks = [];
+  function set(id, value, event = "input") {
+    get(id).value = value;
+    get(id).dispatchEvent(new Event(event,{bubbles:true}));
+  }
   function check(condition, label) {
     if (!condition) throw Error(label);
     checks.push(label);
@@ -15,13 +19,16 @@ document.querySelector("iframe").onload = async function () {
   }
   const numeric = id => Number(get(id).textContent.replace(",","."));
   try {
+    check(!get("last-distance-row").hidden,"Отскоки включены при открытии");
+    get("bounce").click();
     const ranges = [];
-    for (const ball of doc.querySelectorAll('[name="ball"]')) {
+    for (const ball of doc.querySelectorAll('[name="ball"]:not([value="custom"])')) {
       ball.click();
       ranges.push(numeric("distance"));
     }
     check(ranges[1] < ranges[0] && ranges[0] < ranges[2], "Три разных дальности");
     get("reset").click();
+    get("bounce").click();
     get("air").click();
     seek("1,0");
     const component = 20 / Math.sqrt(2);
@@ -29,6 +36,39 @@ document.querySelector("iframe").onload = async function () {
       px:component, py:2+component-9.81/2, pvx:component, pvy:component-9.81,
       pv:Math.hypot(component,component-9.81)
     })) check(Math.abs(numeric(id)-expected)<0.0051, "Показание "+id);
+    const arrow = get("marker").querySelector("line.v");
+    check(arrow && Number(arrow.getAttribute("y2")) < Number(arrow.getAttribute("y1")),"Стрелка направлена вверх на подъёме");
+    get("components").click();
+    check(get("marker").querySelectorAll(".velocity-arrow").length===3,"Обе проекции скорости");
+    seek("2,0");
+    const vertical = get("marker").querySelector("line.y");
+    check(Number(vertical.getAttribute("y2")) > Number(vertical.getAttribute("y1")),"Вертикальная стрелка на спуске");
+    get("save-comparison").click();
+    const savedSettings = get("comparison-settings").textContent;
+    const savedResults = get("comparison-results").textContent;
+    set("world", "moon", "change");
+    check(get("air").disabled && get("world-spec").textContent.includes("1,62"),"Луна без атмосферы");
+    check(get("comparison-settings").textContent===savedSettings &&
+      get("comparison-results").textContent===savedResults &&
+      get("comparison-curve").querySelector("path").getAttribute("d")!==get("curve").querySelector("path").getAttribute("d"),"Два разных броска на общей сетке");
+    get("remove-comparison").click();
+    check(get("comparison").hidden && !get("comparison-curve").firstChild,"Снятие сравнения");
+
+    set("world","earth","change");
+    get("air").click();
+    doc.querySelector('[name="ball"][value="custom"]').click();
+    const defaultRange = numeric("distance");
+    set("custom-area","0.1");
+    check(!get("custom-fields").hidden && numeric("distance") < defaultRange,"Пользовательская площадь меняет дальность");
+    set("custom-mass","0");
+    check(!get("setup-error").hidden && get("play").disabled,"Проверка массы");
+    set("custom-mass","0.43");
+    check(get("setup-error").hidden && !get("play").disabled,"Исправление ввода восстанавливает расчёт");
+    get("theme").click();
+    const theme = doc.documentElement.dataset.theme;
+    check(this.contentWindow.localStorage.getItem("trajectory-theme")===theme,"Тема меняется и сохраняется");
+    this.contentWindow.localStorage.removeItem("trajectory-theme");
+
     seek("500");
     check(get("time-error").textContent.length>0,"Время за пределами графика");
     const rect = get("plot").getBoundingClientRect();
@@ -36,6 +76,13 @@ document.querySelector("iframe").onload = async function () {
     get("plot").dispatchEvent(new MouseEvent("click",{clientX:rect.left+Number(end.getAttribute("cx")),clientY:rect.top+Number(end.getAttribute("cy"))}));
     check(!get("point-tip").hidden && numeric("py")===0 && numeric("px")===numeric("distance"),"Щелчок в точке приземления");
     get("reset").click();
+    set("restitution","0.1");
+    set("impact-select","0","change");
+    const incoming = numeric("pvy"), horizontal = numeric("pvx");
+    get("after-impact").click();
+    check(incoming<0 && Math.abs(numeric("pvy")+incoming*0.1)<0.012 && horizontal===numeric("pvx"),"Скорости до и после удара");
+    check(numeric("last-distance")>numeric("distance"),"Дальность после отскока");
+    seek("0");
     get("play").click();
     await new Promise(done=>setTimeout(done,250));
     get("play").click();
@@ -44,7 +91,10 @@ document.querySelector("iframe").onload = async function () {
     check(paused>0 && paused===get("timeline").valueAsNumber,"Пауза");
     get("play").click();
     await new Promise(done=>setTimeout(done,3400));
-    check(get("play").textContent.includes("Ещё раз") && numeric("py")===0 && numeric("px")===numeric("distance"),"Продолжение и касание земли");
+    check(get("play").textContent.includes("Ещё раз") && numeric("py")===0 && numeric("px")===numeric("last-distance"),"Продолжение до последнего касания");
+    this.width = 360;
+    await new Promise(done=>setTimeout(done,150));
+    check(doc.documentElement.scrollWidth <= 360 && get("plot").clientWidth > 200,"Мобильная ширина 360 px");
     result.textContent="PASS "+checks.join(" · ");
   } catch (error) { result.textContent="FAIL "+error.message; }
 };

@@ -2,7 +2,7 @@
 import math
 import unittest
 
-from physics import BALLS, G, acceleration, at_time, drag_factor, simulate
+from physics import BALLS, G, MAX_BOUNCES, WORLDS, acceleration, at_time, drag_factor, simulate
 
 
 class FlightChecks(unittest.TestCase):
@@ -87,3 +87,48 @@ class FlightChecks(unittest.TestCase):
                 ax, ay = acceleration(vx, vy, 0.2)
                 self.assertAlmostEqual(ax, -vx)
                 self.assertAlmostEqual(ay, -9.81-vy)
+
+    def test_world_gravity_and_vacuum(self):
+        for world, constants in WORLDS.items():
+            trajectory = simulate("football", 0, 0, 5, False, world)
+            self.assertAlmostEqual(trajectory["samples"][-1][0], math.sqrt(10/constants["g"]), places=8)
+        moon = simulate("tennis", 40, 20, 2, True, "moon")
+        self.assertEqual(moon, simulate("tennis", 40, 20, 2, False, "moon"))
+        mars = simulate("tennis", 40, 20, 2, True, "mars")
+        self.assertGreater(mars["k_over_m"], 0)
+
+    def test_impact_discontinuity_and_second_arc(self):
+        flight = simulate("football", 20, 22, 2, False, "earth", 0.6)
+        first, second = flight["impacts"][:2]
+        before, after = first["before"], first["after"]
+        self.assertEqual(before[:4], after[:4])
+        self.assertLess(before[4], 0)
+        self.assertAlmostEqual(after[4], -0.6*before[4])
+        t = before[0]
+        self.assertAlmostEqual(at_time(flight, t-0.000001)[4], before[4], places=4)
+        self.assertEqual(at_time(flight, t), after)
+        arc_duration = 2*after[4]/G
+        self.assertAlmostEqual(second["before"][0]-t, arc_duration, places=8)
+        self.assertAlmostEqual(second["before"][1]-before[1], after[3]*arc_duration, places=7)
+        self.assertTrue(all(p[2] >= 0 for p in flight["samples"]))
+        self.assertEqual(flight["stop_reason"], "slow")
+
+    def test_limits_and_initial_contact(self):
+        flight = simulate("football", 90, 8, 0, False, "moon", 1)
+        self.assertEqual(len(flight["impacts"]), MAX_BOUNCES+1)
+        self.assertEqual(flight["stop_reason"], "limit")
+        down = simulate("football", -90, 4, 0, False, "earth", 0.5)
+        self.assertEqual(down["impacts"][0]["before"][0], 0)
+        self.assertEqual(at_time(down, 0)[4], 2)
+        rest = simulate("football", 0, 0, 0, True, "earth", 1)
+        self.assertEqual(len(rest["samples"]), 1)
+
+    def test_custom_area_and_strong_drag(self):
+        body = {"mass": 0.01, "diameter": 0.5, "cd": 3, "area": 0.5}
+        flight = simulate("custom", 20, 40, 2, True, "earth", 0, body)
+        self.assertAlmostEqual(flight["k_over_m"], 1.225*3*0.5/(2*0.01))
+        self.assertGreater(flight["samples"][-1][0], 4)
+        self.assertTrue(all(p[3] >= 0 and p[2] >= 0 for p in flight["samples"]))
+        self.assertEqual(flight["samples"][-1][2], 0)
+        circular = simulate("custom", 20, 40, 2, True, "earth", 0, {**body,"area": 0})
+        self.assertGreater(circular["samples"][-1][1], flight["samples"][-1][1])

@@ -1,9 +1,12 @@
 // Интерфейс отвечает за поля, график и воспроизведение.
 // Все вычисления механики находятся в physics.py. Здесь подключена его браузерная сборка.
-import { BALLS, simulate, at_time, speed, drag_factor } from "./browser/physics.js";
+import { BALLS, WORLDS, simulate, at_time, speed, drag_factor } from "./browser/physics.js";
 
 const byId = id => document.getElementById(id);
-const ballNames = {football: "Футбольный мяч", tennis: "Теннисный мяч", bowling: "Шар для боулинга"};
+const ballNames = {football: "Футбольный мяч", tennis: "Теннисный мяч", bowling: "Шар для боулинга", custom: "Другой объект"};
+const worldNames = {earth: "Земля", mars: "Марс", moon: "Луна"};
+const customKeys = ["mass", "diameter", "cd", "area"];
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
 const format = (value, digits = 2) => (Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value)
   .toLocaleString("ru-RU", {minimumFractionDigits: digits, maximumFractionDigits: digits});
 const parameters = [
@@ -13,7 +16,8 @@ const parameters = [
 ];
 
 let flight, landing, currentTime = 0;
-let screenX, screenY, groundY;
+let screenX, screenY, groundY, vectorScale;
+let comparison = null, settings, activeImpact = null, afterImpact = false;
 let frame = null, playbackStart = 0, resume = false;
 const svgNS = "http://www.w3.org/2000/svg";
 
@@ -70,28 +74,112 @@ function selectedBall() {
   return document.querySelector('input[name="ball"]:checked').value;
 }
 
+function readSettings() {
+  const name = selectedBall();
+  byId("custom-fields").hidden = name !== "custom";
+  const custom = {};
+  if (name === "custom") {
+    for (const key of customKeys) {
+      const field = byId("custom-" + key);
+      if (!field.validity.valid) return null;
+      custom[key] = field.valueAsNumber || 0;
+    }
+    custom.diameter /= 100;
+  }
+  const [angle, velocity, height] = parameters.map(p => byId(p.id).valueAsNumber);
+  const world = byId("world").value;
+  const air = byId("air").checked && WORLDS[world].rho > 0;
+  const restitution = byId("bounce").checked ? byId("restitution").valueAsNumber : 0;
+  return {name, custom, angle, velocity, height, world, air, restitution};
+}
+
+function objectDescription(config) {
+  const ball = config.name === "custom" ? config.custom : BALLS[config.name];
+  const parts = [`масса ${format(ball.mass, 3)} кг`, `диаметр ${format(ball.diameter * 100, 1)} см`, `Cᴅ = ${format(ball.cd)}`];
+  if (ball.area) parts.push(`S = ${format(ball.area, 4)} м²`);
+  return parts.join(" · ");
+}
+
 function refresh() {
   stop();
+  byId("restitution-row").hidden = !byId("bounce").checked;
+  byId("restitution-value").textContent = format(byId("restitution").valueAsNumber);
+  rangeFill(byId("restitution"));
+  const next = readSettings();
+  byId("setup-error").hidden = next !== null;
+  if (!next) {
+    byId("setup-error").textContent = "Проверьте свойства объекта. На графике пока предыдущий бросок.";
+    byId("play").disabled = true;
+    byId("save-comparison").disabled = true;
+    return;
+  }
+  settings = next;
   resume = false;
+  activeImpact = null;
   byId("point-tip").hidden = true;
-  const ball = selectedBall();
-  const [angle, velocity, height] = parameters.map(p => byId(p.id).valueAsNumber);
-  flight = simulate(ball, angle, velocity, height, byId("air").checked);
+  const {name, angle, velocity, height, world, air, restitution, custom} = settings;
+  const environment = WORLDS[world];
+  byId("air").disabled = environment.rho === 0;
+  flight = simulate(name, angle, velocity, height, air, world, restitution, custom);
   landing = flight.samples.at(-1);
+  vectorScale = 36 / Math.max(1, flight.samples.reduce((maximum, p) => Math.max(maximum, speed(p[3], p[4])), 0));
   currentTime = 0;
   for (const p of parameters) rangeFill(byId(p.id));
-  byId("distance").textContent = format(landing[1]);
+  const first = flight.impacts[0].before;
+  byId("distance").textContent = format(first[1]);
+  byId("last-distance-row").hidden = flight.impacts.length < 2;
+  byId("last-distance").textContent = format(landing[1]);
   byId("peak").textContent = format(flight.apex[2]);
   byId("duration").textContent = format(landing[0]);
-  byId("plot-ball").textContent = ballNames[ball];
-  const b = BALLS[ball];
-  byId("ball-spec").textContent = `Масса ${Math.round(b.mass * 1000).toLocaleString("ru-RU")} г · диаметр ${format(b.diameter * 100, 1)} см`;
-  byId("ball-data").textContent = `${ballNames[ball]} · масса ${format(b.mass, 3)} кг · диаметр ${format(b.diameter * 100, 1)} см · Cᴅ = ${format(b.cd)} · k = ${format(drag_factor(b), 5)} кг/м.`;
+  byId("plot-ball").textContent = `${ballNames[name]} · ${worldNames[world]}`;
+  byId("world-spec").textContent = `g = ${format(environment.g)} м/с² · ρ = ${format(environment.rho, 3)} кг/м³`;
+  byId("ball-spec").textContent = objectDescription(settings);
+  const b = name === "custom" ? custom : BALLS[name];
+  const k = air ? drag_factor(b, environment.rho) : 0;
+  byId("ball-data").textContent = `${ballNames[name]} · ${worldNames[world]} · ${objectDescription(settings)} · k = ${format(k, 5)} кг/м.`;
+  const notes = {limit:"Достигнут предел в 20 отскоков.",slow:"Следующий отскок пропущен: вертикальная скорость меньше 0,35 м/с."};
+  byId("flight-note").textContent = notes[flight.stop_reason] || "";
+  byId("flight-note").hidden = !notes[flight.stop_reason];
   byId("timeline").max = landing[0];
   byId("timeline").disabled = landing[0] === 0;
   byId("play").disabled = landing[0] === 0;
-  byId("time-error").textContent = landing[0] === 0 ? "Мяч уже на земле. Увеличьте высоту или бросьте мяч вверх." : "";
+  byId("save-comparison").disabled = false;
+  byId("time-error").textContent = landing[0] === 0 ? "Объект уже на поверхности. Увеличьте высоту или бросьте его вверх." : "";
+  byId("impact-select").replaceChildren(new Option("Выбрать касание", ""));
+  if (landing[0] > 0 || flight.impacts.length > 1) {
+    flight.impacts.forEach((impact, index) => {
+      byId("impact-select").add(new Option(`Касание ${index + 1} · ${format(impact.before[0], 3)} с`, index));
+    });
+  }
   drawChart();
+}
+
+function updateComparison() {
+  byId("comparison").hidden = comparison === null;
+  byId("save-comparison").textContent = comparison ? "Заменить сохранённый" : "Сохранить для сравнения";
+  if (comparison) {
+    const {config, flight: saved} = comparison;
+    const {name, world, angle, velocity, height, air, restitution} = config;
+    byId("comparison-settings").textContent = `${ballNames[name]} · ${worldNames[world]} · ${format(angle, 1)}° · ${format(velocity, 1)} м/с · высота ${format(height, 1)} м · ${air ? "сопротивление включено" : "сопротивление выключено"} · e = ${format(restitution)}`;
+    byId("comparison-object").textContent = objectDescription(config);
+    byId("comparison-results").textContent = `Первое касание ${format(saved.impacts[0].before[1])} м · последнее ${format(saved.samples.at(-1)[1])} м · вершина ${format(saved.apex[2])} м · ${format(saved.samples.at(-1)[0])} с`;
+  }
+  drawChart();
+}
+
+// Отбрасываем точки, расположенные ближе половины пикселя. Физические
+// данные остаются полными, это упрощает только рисование SVG.
+function chartPath(samples) {
+  let path = "", lastX = -Infinity, lastY = -Infinity;
+  for (let i = 0; i < samples.length; i++) {
+    const x = screenX(samples[i][1]), y = screenY(samples[i][2]);
+    if (i === samples.length - 1 || Math.hypot(x-lastX, y-lastY) >= 0.5) {
+      path += `${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
+      lastX = x;
+      lastY = y;
+    }
+  }
+  return path;
 }
 
 // Округлённый шаг сетки: 1, 2, 5 или 10, умноженные на степень десяти.
@@ -103,14 +191,18 @@ function niceStep(value) {
 
 function drawChart() {
   const plot = byId("plot"), grid = byId("grid"), curve = byId("curve");
+  const savedCurve = byId("comparison-curve");
   const width = plot.clientWidth, height = plot.clientHeight;
   if (!width || !height) return;
   plot.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  grid.replaceChildren(); curve.replaceChildren();
-  const left = 46, right = width - 16, top = 29;
-  groundY = height - 35;
+  grid.replaceChildren(); curve.replaceChildren(); savedCurve.replaceChildren();
+  const left = 48, right = width - 42, top = 37;
+  groundY = height - 54;
   // Одинаковый масштаб по обеим осям сохраняет действительный угол броска.
-  const scale = Math.min((right-left)/Math.max(landing[1]*1.07, 1), (groundY-top)/Math.max(flight.apex[2]*1.15, 1));
+  const saved = comparison?.flight;
+  const distance = Math.max(landing[1], saved?.samples.at(-1)[1] ?? 0);
+  const peak = Math.max(flight.apex[2], saved?.apex[2] ?? 0);
+  const scale = Math.min((right-left)/Math.max(distance*1.12, 1), (groundY-top)/Math.max(peak*1.2, 1));
   screenX = x => left + x * scale;
   screenY = y => groundY - y * scale;
   const spacing = niceStep(Math.max(39, (right-left)/10) / scale);
@@ -133,8 +225,10 @@ function drawChart() {
   line(grid,left,top,left,groundY,"#718775");
   line(grid,left,groundY,right,groundY,"#718775");
   label(grid,left,16,"Высота y, м"); label(grid,right,height-2,"Расстояние x, м",{"text-anchor":"end"});
-  const path = flight.samples.map((p,i) => (i ? "L":"M") + screenX(p[1]).toFixed(2) + " " + screenY(p[2]).toFixed(2)).join(" ");
-  svgElement(curve,"path",{d:path,fill:"none",stroke:"#cef581","stroke-width":3,"stroke-linejoin":"round"});
+  if (saved) {
+    svgElement(savedCurve,"path",{d:chartPath(saved.samples), class:"saved-path", fill:"none"});
+  }
+  svgElement(curve,"path",{d:chartPath(flight.samples), fill:"none", stroke:"#cef581","stroke-width":3,"stroke-linejoin":"round"});
   // У вершины ставим ориентир и проводим вертикаль до земли.
   const [ta, xa, ya] = flight.apex;
   if (ta > 0 && landing[0] > ta) {
@@ -143,13 +237,22 @@ function drawChart() {
     svgElement(curve,"circle",{cx:x,cy:y,r:3.5,fill:"#1c3025",stroke:"#d4ef9b","stroke-width":2});
     label(curve,Math.min(x+7,right-54),y-9,"Вершина",{fill:"#d3e8b4"});
   }
-  svgElement(curve,"circle",{cx:screenX(landing[1]),cy:groundY,r:4,fill:"#d8efae",stroke:"#1d3026","stroke-width":2});
+  for (const impact of flight.impacts) {
+    svgElement(curve,"circle",{cx:screenX(impact.before[1]),cy:groundY,r:4,fill:"#d8efae",stroke:"#1d3026","stroke-width":2});
+  }
   showTime(currentTime);
 }
 
 function showTime(seconds) {
   currentTime = Math.max(0, Math.min(seconds, landing[0]));
-  const [t,x,y,vx,vy] = at_time(flight,currentTime);
+  const impact = activeImpact === null ? null : flight.impacts[activeImpact];
+  const point = impact ? (afterImpact ? impact.after : impact.before) : at_time(flight,currentTime);
+  const [t,x,y,vx,vy] = point;
+  byId("impact-controls").hidden = byId("impact-select").options.length === 1;
+  byId("impact-select").value = activeImpact ?? "";
+  byId("impact-side").hidden = !impact?.after;
+  byId("before-impact").setAttribute("aria-pressed", !afterImpact);
+  byId("after-impact").setAttribute("aria-pressed", afterImpact);
   byId("timeline").value = t;
   rangeFill(byId("timeline"));
   byId("timeline").setAttribute("aria-valuetext",format(t)+" с");
@@ -169,8 +272,30 @@ vₓ = ${format(vx)} м/с · vᵧ = ${format(vy)} м/с`;
     tip.style.left = Math.max(0, cx + 14 + tip.offsetWidth < byId("plot").clientWidth ? cx + 14 : cx - tip.offsetWidth - 14) + "px";
     tip.style.top = Math.max(0,Math.min(cy - 15, byId("plot").clientHeight-tip.offsetHeight)) + "px";
   }
+  drawVectors(marker,cx,cy,vx,vy);
   svgElement(marker,"circle",{cx,cy,r:11,fill:"#c9f281","fill-opacity":0.18});
   svgElement(marker,"circle",{cx,cy,r:5.5,fill:"#e5ffab",stroke:"#31452b","stroke-width":2});
+}
+
+function drawVectors(marker, x, y, vx, vy) {
+  const dx = vx * vectorScale, dy = -vy * vectorScale;
+  function arrow(arrowX, arrowY, id, label) {
+    if (Math.hypot(arrowX,arrowY) < 1) return;
+    const endX = x + arrowX, endY = y + arrowY;
+    svgElement(marker,"line",{x1:x,y1:y,x2:endX,y2:endY,class:`velocity-arrow ${id}`,"marker-end":`url(#arrow-${id})`});
+    if (label && Math.hypot(arrowX,arrowY) >= 13) {
+      svgElement(marker,"text",{x:endX+4,y:endY-4,class:`velocity-label ${id}`},label);
+    }
+  }
+  if (byId("components").checked) {
+    arrow(dx,0,"x","vₓ");
+    arrow(0,dy,"y","vᵧ");
+  }
+  // При чисто вертикальном или горизонтальном движении цветная проекция
+  // совпадает с полной стрелкой. Не перекрываем её второй стрелкой.
+  if (byId("vectors").checked && (!byId("components").checked || (Math.abs(dx) >= 1 && Math.abs(dy) >= 1))) {
+    arrow(dx,dy,"v",byId("components").checked ? "v" : "");
+  }
 }
 
 function setPlayLabel(text, icon) {
@@ -184,7 +309,9 @@ function stop() {
   setPlayLabel("Пуск","play");
 }
 
-function chooseTime(seconds, explain = false) {
+function chooseTime(seconds, explain = false, impact = null, after = false) {
+  activeImpact = impact;
+  afterImpact = after;
   byId("point-tip").hidden = !explain;
   stop();
   resume = seconds > 0 && seconds < landing[0];
@@ -210,6 +337,7 @@ byId("play").addEventListener("click", () => {
   if (frame !== null) { chooseTime(currentTime); return; }
   byId("time-error").textContent = "";
   byId("point-tip").hidden = true;
+  activeImpact = null;
   playbackStart = performance.now() - (resume ? currentTime*1000 : 0);
   setPlayLabel("Пауза","pause");
   frame = setTimeout(animate, 20);
@@ -221,10 +349,17 @@ byId("timeline").addEventListener("input", event => chooseTime(event.target.valu
 byId("plot").addEventListener("click", event => {
   const rect = byId("plot").getBoundingClientRect();
   const mx = event.clientX-rect.left, my = event.clientY-rect.top;
-  // Весь кружок приземления выбирает само касание. Координаты мыши
-  // округляются до пикселя и могут оказаться чуть раньше последнего узла.
-  if (Math.hypot(screenX(landing[1])-mx, groundY-my) <= 4) {
-    chooseTime(landing[0], true);
+  let nearby = null, gap = 6;
+  flight.impacts.forEach((impact, index) => {
+    const distance = Math.hypot(screenX(impact.before[1])-mx, groundY-my);
+    if (distance < gap || (distance === gap && nearby !== null &&
+        Math.abs(impact.before[0]-currentTime) < Math.abs(flight.impacts[nearby].before[0]-currentTime))) {
+      gap = distance;
+      nearby = index;
+    }
+  });
+  if (nearby !== null) {
+    chooseImpact(nearby);
     return;
   }
   let closest = Infinity, chosen = currentTime;
@@ -248,12 +383,45 @@ byId("seek").addEventListener("submit", event => {
     byId("seconds").focus();
     return;
   }
-  chooseTime(value, true);
+  if (value > 0 && value === displayedEnd) chooseImpact(flight.impacts.length - 1);
+  else chooseTime(value, true);
 });
-for (const input of document.querySelectorAll('input[name="ball"], #air')) input.addEventListener("change",refresh);
+function chooseImpact(index) {
+  chooseTime(flight.impacts[index].before[0], true, index);
+}
+
+byId("impact-select").addEventListener("change", event => {
+  if (event.target.value === "") chooseTime(currentTime);
+  else chooseImpact(Number(event.target.value));
+});
+for (const [id, after] of [["before-impact", false], ["after-impact", true]]) {
+  byId(id).addEventListener("click", () => chooseTime(currentTime, true, activeImpact, after));
+}
+for (const input of document.querySelectorAll('input[name="ball"], #air, #world, #bounce, #restitution, #custom-fields input')) {
+  input.addEventListener(input.matches("#restitution, #custom-fields input") ? "input" : "change", refresh);
+}
+for (const id of ["vectors", "components"]) {
+  byId(id).addEventListener("change", () => showTime(currentTime));
+}
+byId("save-comparison").addEventListener("click", () => {
+  comparison = {flight, config:settings};
+  updateComparison();
+});
+byId("remove-comparison").addEventListener("click", () => {
+  comparison = null;
+  updateComparison();
+  byId("save-comparison").focus();
+});
 byId("reset").addEventListener("click", () => {
   document.querySelector('input[value="football"]').checked = true;
   byId("air").checked = true;
+  byId("bounce").checked = true;
+  byId("restitution").value = "0.6";
+  byId("world").value = "earth";
+  for (const key of customKeys) {
+    const field = byId("custom-" + key);
+    field.value = field.defaultValue;
+  }
   for (const p of parameters) {
     byId(p.id).value = p.start;
     const number = byId(p.id+"-number");
@@ -262,6 +430,21 @@ byId("reset").addEventListener("click", () => {
   }
   refresh();
 });
+
+let themePreference = null;
+try { themePreference = localStorage.getItem("trajectory-theme"); } catch {}
+function updateTheme() {
+  const dark = themePreference ? themePreference === "dark" : systemTheme.matches;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  byId("theme").setAttribute("aria-pressed", dark);
+}
+byId("theme").addEventListener("click", () => {
+  themePreference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("trajectory-theme", themePreference); } catch {}
+  updateTheme();
+});
+systemTheme.addEventListener("change", updateTheme);
+updateTheme();
 
 refresh();
 new ResizeObserver(drawChart).observe(byId("plot"));
